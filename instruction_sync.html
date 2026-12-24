@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instruction Sync</title>
+<meta name="claude:search" content="A working prototype for keeping factory work instructions up to date. You describe a machine or process change, it finds the affected steps, drafts the updated wording with AI (or a simple value swap when AI is unavailable) in a before-and-after view, and an engineer approves before the new version replaces the old one on the floor view. Uses sample instructions only.">
+<style>
+:root{--blue:#1f6fd1;--orange:#f08c00;--green:#12a05c;--red:#d92d20;--gray:#c4c4bf;color-scheme:light;--bg:#f3f3f1;--card:#fff;--s2:#f7f7f5;--text:#191919;--muted:#626262;--border:#e4e4e1;--blue-bg:#eaf2fd;--orange-bg:#fff4e5;--green-bg:#e8f7ef;--red-bg:#fdf1f0;--del:#fde2df;--ins:#dff5e8}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--blue:#4d9af0;--orange:#f5a35c;--green:#4ed39a;--red:#f97066;--gray:#5c5c5c;color-scheme:dark;--bg:#111;--card:#1c1c1c;--s2:#242424;--text:#efefef;--muted:#a3a3a3;--border:#333;--blue-bg:#16273d;--orange-bg:#3a2a12;--green-bg:#123324;--red-bg:#3b1715;--del:#4a1f1b;--ins:#173b29}}
+:root[data-theme=dark]{--blue:#4d9af0;--orange:#f5a35c;--green:#4ed39a;--red:#f97066;--gray:#5c5c5c;color-scheme:dark;--bg:#111;--card:#1c1c1c;--s2:#242424;--text:#efefef;--muted:#a3a3a3;--border:#333;--blue-bg:#16273d;--orange-bg:#3a2a12;--green-bg:#123324;--red-bg:#3b1715;--del:#4a1f1b;--ins:#173b29}
+:root[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--border);background:var(--card);border-radius:8px;padding:7px 14px;font-weight:600}
+button:hover{background:var(--s2)}
+button.pri{background:var(--text);color:var(--card);border-color:var(--text)}
+button.pri:hover{opacity:.9}
+button.go{background:var(--green);border-color:var(--green);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input,textarea,select{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px 10px;width:100%}
+textarea{resize:vertical}
+header{background:var(--card);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}
+header .tag{font-size:12px;color:var(--muted)}
+nav{display:flex;gap:4px;margin-left:auto}
+nav button{border:0;background:none;color:var(--muted)}
+nav button[aria-current="page"]{background:var(--s2);color:var(--text)}
+.warn{background:var(--orange-bg);border-bottom:1px solid var(--border);padding:8px 24px;font-size:13px}
+.warn b{font-weight:700}
+main{max-width:1180px;margin:0 auto;padding:20px 24px 60px}
+.key{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:14px}
+.key span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:6px;vertical-align:-1px}
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
+.flow div{border-top:4px solid var(--c);background:var(--card);border-radius:0 0 10px 10px;padding:8px 12px;font-size:13px;color:var(--muted)}
+.flow div b{display:block;color:var(--text);font-size:14px}
+.flow div.on{box-shadow:0 0 0 2px var(--c) inset}
+.flow div.done b:after{content:" ✓";color:var(--green)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.card h2{font-size:17px;margin:0 0 4px}
+.card .q{font-size:13px;color:var(--muted);margin:0 0 14px}
+.card.blue{border-top:4px solid var(--blue)}.card.orange{border-top:4px solid var(--orange)}.card.green{border-top:4px solid var(--green)}
+.samples{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.samples button{text-align:left;font-weight:400;padding:10px 12px}
+.samples button b{display:block}
+.samples button span{font-size:12.5px;color:var(--muted)}
+.samples button[aria-pressed="true"]{border-color:var(--blue);background:var(--blue-bg)}
+.pairs{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.pair{display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center}
+.pair .arr{color:var(--muted)}
+.lab{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:10px 0 4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted)}.small{font-size:12.5px}
+.hit{border:1px solid var(--border);border-left:4px solid var(--blue);border-radius:8px;padding:8px 12px;margin:6px 0;background:var(--card)}
+.hit .wi{font-size:12px;color:var(--muted)}
+mark{background:var(--blue-bg);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}
+del{background:var(--del);text-decoration:line-through;border-radius:3px;padding:0 2px}
+ins{background:var(--ins);text-decoration:none;border-radius:3px;padding:0 2px;font-weight:600}
+.dstep{border:1px solid var(--border);border-left:4px solid var(--c,var(--orange));border-radius:10px;padding:10px 14px;margin:8px 0;background:var(--card)}
+.dstep .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.dstep .wi{font-size:12px;color:var(--muted)}
+.dstep .diff{margin:6px 0}
+.dstep textarea{margin-top:6px;font-size:14px}
+.dstep .acts{display:flex;gap:6px;margin-top:8px}
+.st{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--s2);color:var(--muted);white-space:nowrap}
+.st.ok{background:var(--green-bg);color:var(--green)}.st.no{background:var(--red-bg);color:var(--red)}.st.wait{background:var(--orange-bg);color:var(--orange)}
+.gate{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--s2);margin-top:12px}
+.gate ul{margin:6px 0 10px;padding-left:20px}
+.gate li.ok{color:var(--green)}.gate li.no{color:var(--muted)}
+.grid2{display:grid;grid-template-columns:280px 1fr;gap:16px}
+.lib button{display:block;width:100%;text-align:left;margin-bottom:6px;font-weight:400}
+.lib button b{display:block}
+.lib button[aria-current="true"]{border-color:var(--text)}
+.ver{font-size:12px;color:var(--muted)}
+.banner{border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:14px}
+.banner.new{background:var(--green-bg);border:1px solid var(--green)}
+.banner.pend{background:var(--orange-bg);border:1px solid var(--orange)}
+ol.steps{padding-left:0;list-style:none;counter-reset:s;margin:0}
+ol.steps li{counter-increment:s;position:relative;padding:10px 12px 10px 44px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--card)}
+ol.steps li:before{content:counter(s);position:absolute;left:12px;top:10px;width:22px;height:22px;border-radius:50%;background:var(--s2);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+ol.steps li.chg{border-left:4px solid var(--green)}
+ol.steps li .was{display:block;font-size:12.5px;color:var(--muted);margin-top:3px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border);padding:6px 8px}
+td{border-bottom:1px solid var(--border);padding:7px 8px;vertical-align:top}
+.empty{color:var(--muted);text-align:center;padding:24px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.stats div{background:var(--s2);border-radius:10px;padding:10px 12px}
+.stats b{display:block;font-size:22px}
+.stats span{font-size:12.5px;color:var(--muted)}
+dialog{border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--text);max-width:560px;width:92%}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+@media (max-width:820px){.samples,.flow,.stats{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .arr{display:none}}
+</style></head><body>
+<header>
+  <h1>Instruction Sync</h1><span class="tag">Prototype · sample data</span>
+  <nav aria-label="Views">
+    <button data-view="update" aria-current="page">Update instructions</button>
+    <button data-view="floor">Floor view</button>
+    <button data-view="history">History</button>
+  </nav>
+</header>
+<div class="warn" role="note"><b>Use sample or made-up text only.</b> Don't paste real company, confidential or export-controlled instructions. Everything stays in this browser; nothing is uploaded.</div>
+<main id="app"></main>
+
+<dialog id="addDlg" aria-labelledby="addT">
+  <form method="dialog" id="addForm">
+    <h2 id="addT" style="margin-top:0;font-size:17px">Add specific instruction</h2><p class="small muted" style="margin:0">Use made-up text only.</p>
+    <div class="lab">Title</div><input name="title" required placeholder="e.g. Propeller install">
+    <div class="lab">Steps, one per line</div><textarea name="steps" rows="6" required placeholder="Fasten propeller with TD-200 torque driver at 0.8 Nm."></textarea>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="pri" value="ok">Add</button></div>
+  </form>
+</dialog>
+
+<script>
+const KEY='instruction-sync-v1';
+const SEED={
+  instructions:[
+    {id:'WI-101',title:'Motor mount assembly',versions:[{v:3,steps:[
+      'Inspect the motor mount bracket for cracks or burrs. Record the result.',
+      'Apply threadlocker Blue 242 to four M3 screws.',
+      'Fasten the motor to the bracket with the TD-200 torque driver set to 1.2 Nm.',
+      'Wait 20 minutes for the threadlocker to cure before handling.',
+      'Record the motor serial number.'],approvedBy:'Sample engineer',at:null,reason:'Initial release'}]},
+    {id:'WI-102',title:'Battery tray install',versions:[{v:2,steps:[
+      'Check the battery tray part number is BT-40.',
+      'Fasten the tray with four M3 screws using the TD-200 torque driver at 1.2 Nm.',
+      'Route the power cable through grommet G-7.',
+      'Photograph the cable routing and attach it to the record.'],approvedBy:'Sample engineer',at:null,reason:'Initial release'}]},
+    {id:'WI-103',title:'Final inspection',versions:[{v:5,steps:[
+      'Check every fastener has a witness mark.',
+      'Run the motor spin test on Test Stand A for 60 seconds.',
+      'Record the maximum current draw (limit 18 A).',
+      'Sign off the unit.'],approvedBy:'Sample engineer',at:null,reason:'Initial release'}]}
+  ],
+  pending:null,events:[]
+};
+const SAMPLES=[
+  {name:'New torque driver',desc:'TD-200 retired; new torque spec',reason:'TD-200 torque driver retired and replaced by the TD-350. Engineering raised the M3 torque spec from 1.2 Nm to 1.4 Nm. Operators must now check the driver calibration sticker before use.',pairs:[['TD-200','TD-350'],['1.2 Nm','1.4 Nm']]},
+  {name:'Threadlocker supplier change',desc:'New grade, longer cure time',reason:'Supplier change: Blue 242 replaced by Blue 243. It needs 30 minutes to cure instead of 20, and must be applied as a thin bead on the first three threads only.',pairs:[['Blue 242','Blue 243'],['20 minutes','30 minutes']]},
+  {name:'Test stand moved',desc:'Stand A replaced; longer spin test',reason:'Test Stand A decommissioned. Spin tests now run on Test Stand B for 90 seconds instead of 60, and the stand ID must be recorded on the unit record.',pairs:[['Test Stand A','Test Stand B'],['60 seconds','90 seconds']]}
+];
+let AI=null,busy=false,aiNote='';
+let S=load(), view='update', floorId='WI-101', form={pairs:[['',''],['','']],reason:'',sample:null};
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.instructions)return s}catch(e){}return JSON.parse(JSON.stringify(SEED))}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function log(ev,detail){S.events.push({ev,detail:detail||'',t:Date.now()});save()}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const cur=wi=>wi.versions[wi.versions.length-1];
+const fmt=t=>t?new Date(t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Before this demo';
+const dur=ms=>{const m=Math.round(ms/60000);if(m<1)return'under a minute';if(m<60)return m+' min';const h=Math.floor(m/60);return h+' h '+(m%60)+' min'};
+
+function applyPairs(text,pairs){let out=text;for(const[a,b]of pairs){if(a)out=out.replace(new RegExp(reEsc(a),'gi'),b)}return out}
+function highlight(text,pairs){let h=esc(text);for(const[a]of pairs){if(a)h=h.replace(new RegExp(reEsc(esc(a)),'gi'),m=>'<mark>'+m+'</mark>')}return h}
+function diff(a,b){ // word diff via LCS
+  const A=a.split(/(\s+)/),B=b.split(/(\s+)/),n=A.length,m=B.length,L=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  let i=0,j=0,o='';
+  while(i<n&&j<m){if(A[i]===B[j]){o+=esc(A[i]);i++;j++}else if(L[i+1][j]>=L[i][j+1]){o+='<del>'+esc(A[i])+'</del>';i++}else{o+='<ins>'+esc(B[j])+'</ins>';j++}}
+  while(i<n)o+='<del>'+esc(A[i++])+'</del>';while(j<m)o+='<ins>'+esc(B[j++])+'</ins>';
+  return o.replace(/<\/del>(\s*)<del>/g,'$1').replace(/<\/ins>(\s*)<ins>/g,'$1');
+}
+
+function showDiff(a,b){const d=diff(a,b),changed=(d.match(/<(del|ins)>/g)||[]).length;
+  return changed>4?`<div class="small muted">Before</div><del style="text-decoration:none;background:none">${esc(a)}</del><div class="small muted" style="margin-top:4px">After</div><ins>${esc(b)}</ins>`:d}
+function detect(pairs){
+  const hits=[];
+  for(const wi of S.instructions){cur(wi).steps.forEach((t,i)=>{if(pairs.some(([a])=>a&&t.toLowerCase().includes(a.toLowerCase())))hits.push({wi:wi.id,i,old:t,draft:applyPairs(t,pairs),status:'wait'})})}
+  return hits;
+}
+
+async function aiDraft(pairs,reason){
+  const docs=S.instructions.map(w=>({id:w.id,title:w.title,steps:cur(w).steps.map((t,i)=>({step:i+1,text:t}))}));
+  const prompt=`You help a manufacturing engineer update shop-floor work instructions after a change.
+
+CHANGE DESCRIPTION:
+${reason||'(none given)'}
+
+VALUES REPLACED (old -> new):
+${pairs.length?pairs.map(p=>p[0]+' -> '+p[1]).join('\n'):'(none given)'}
+
+CURRENT INSTRUCTIONS (JSON):
+${JSON.stringify(docs)}
+
+Find every step that must change because of this change, in any instruction. Rewrite only those steps. Keep each step short, imperative and in the same style. Use only facts stated in the change; never invent values, part numbers or tools. If the change adds a new action that belongs in a step, add it to the most relevant existing step.
+
+Reply with JSON only, in this shape:
+{"changes":[{"wi":"WI-101","step":3,"new_text":"...","why":"one short sentence"}]}
+Use an empty list if nothing must change.`;
+  const out=await AI.json(prompt,{modelTier:'default'});
+  const list=Array.isArray(out)?out:(out&&out.changes)||[];
+  const hits=[];
+  for(const c of list){const w=S.instructions.find(x=>x.id===c.wi);if(!w)continue;const i=(+c.step)-1,st=cur(w).steps;if(!(i>=0&&i<st.length))continue;
+    const nt=String(c.new_text||'').trim();if(!nt||nt===st[i]||hits.some(h=>h.wi===w.id&&h.i===i))continue;
+    hits.push({wi:w.id,i,old:st[i],draft:nt,why:String(c.why||''),ai:true,status:'wait'})}
+  return hits;
+}
+
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));
+  const app=document.getElementById('app');
+  app.innerHTML=view==='update'?vUpdate():view==='floor'?vFloor():vHistory();
+}
+
+function flowBar(stage){
+  const st=['Detect','Draft','Approve'],q=['What does this change affect?','What should the new steps say?','Is it ready for the floor?'],c=['var(--blue)','var(--orange)','var(--green)'];
+  return '<div class="flow">'+st.map((s,i)=>`<div style="--c:${c[i]}" class="${i===stage?'on':i<stage?'done':''}"><b>${i+1} · ${s}</b>${q[i]}</div>`).join('')+'</div>';
+}
+
+function vUpdate(){
+  const P=S.pending;
+  if(!P){
+    const pairs=form.pairs;
+    return flowBar(0)+`<section class="card blue" aria-labelledby="h1">
+      <h2 id="h1">What changed on the floor?</h2><p class="q">Pick a sample change, or describe your own. Instruction Sync then checks every current instruction for steps it affects.</p>
+      <div class="samples">${SAMPLES.map((s,i)=>`<button data-sample="${i}" aria-pressed="${form.sample===i}"><b>${esc(s.name)}</b><span>${esc(s.desc)}</span></button>`).join('')}</div>
+      <div class="lab">What was replaced, and with what</div>
+      <div class="pairs">${pairs.map((p,i)=>`<div class="pair"><input aria-label="Old value ${i+1}" data-pair="${i}" data-k="0" value="${esc(p[0])}" placeholder="Old, e.g. TD-200"><span class="arr">→</span><input aria-label="New value ${i+1}" data-pair="${i}" data-k="1" value="${esc(p[1])}" placeholder="New, e.g. TD-350"><button data-rmpair="${i}" aria-label="Remove row ${i+1}" ${pairs.length<2?'disabled':''}>✕</button></div>`).join('')}</div>
+      <button data-addpair ${pairs.length>=4?'disabled':''}>+ Add another</button>
+      <div class="lab">Describe the change${AI?' (AI uses this to rewrite steps)':''}</div><textarea id="reason" rows="2" placeholder="e.g. Torque driver retired; new torque spec; operators must check calibration first">${esc(form.reason)}</textarea>
+      <p class="small muted" style="margin:6px 0 0">${AI?'AI drafting is on. It drafts the new wording; an engineer still approves every step.':'AI drafting isn\'t available in this view, so drafts swap the old values for the new ones. Signed-in Claude users get AI-written drafts.'}</p>
+      ${aiNote?`<p class="small" style="color:var(--red);margin:8px 0 0">${esc(aiNote)}</p>`:''}<div class="row" style="margin-top:14px"><button class="pri" data-detect ${canDetect()&&!busy?'':'disabled'}>${busy?'Drafting with AI…':AI?'Find and draft with AI':'Find affected steps'}</button><span class="muted small">Checks ${S.instructions.length} instructions, ${S.instructions.reduce((n,w)=>n+cur(w).steps.length,0)} steps.</span></div>
+    </section>
+    <section class="card"><h2>Current instructions</h2><p class="q">These are the versions the floor sees today.</p>
+      <table><thead><tr><th>Instruction</th><th>Version</th><th>Steps</th><th>Last approved</th></tr></thead><tbody>
+      ${S.instructions.map(w=>`<tr><td><b>${w.id}</b> ${esc(w.title)}</td><td>v${cur(w).v}</td><td>${cur(w).steps.length}</td><td>${fmt(cur(w).at)}</td></tr>`).join('')}
+      </tbody></table><div style="margin-top:10px"><button data-add>+ Add specific instruction</button></div></section>`;
+  }
+  const hits=P.hits, byWi={};hits.forEach((h,k)=>{(byWi[h.wi]=byWi[h.wi]||[]).push(k)});
+  const decided=hits.filter(h=>h.status!=='wait').length, accepted=hits.filter(h=>h.status==='ok').length;
+  const stage=decided===hits.length&&hits.length?2:1;
+  const pairsTxt=P.pairs.length?P.pairs.map(([a,b])=>`<b>${esc(a)}</b> → <b>${esc(b)}</b>`).join(', ')+'.':'';
+  if(!hits.length){
+    return flowBar(0)+`<section class="card blue"><h2>No current step mentions this change</h2><p class="q">Checked every current instruction against this change. Nothing needs updating.</p><button data-cancel>Log a different change</button></section>`;
+  }
+  return flowBar(stage)+`<section class="card blue"><h2>${hits.length} step${hits.length>1?'s':''} in ${Object.keys(byWi).length} instruction${Object.keys(byWi).length>1?'s':''} affected</h2>
+    <p class="q">Change: ${pairsTxt} ${P.reason?esc(P.reason):''}</p>
+    ${Object.entries(byWi).map(([id,ks])=>{const w=S.instructions.find(x=>x.id===id);return`<div class="small muted" style="margin-top:6px"><b style="color:var(--text)">${id} ${esc(w.title)}</b> · v${cur(w).v} · steps ${ks.map(k=>hits[k].i+1).join(', ')}</div>`}).join('')}
+  </section>
+  <section class="card orange"><h2>Review the drafted steps</h2><p class="q">${hits.some(h=>h.ai)?'AI wrote these drafts from your change. Check each one against it.':'Each draft swaps in the new values.'} Edit the wording if needed, then accept or reject every step.</p>
+    ${hits.map((h,k)=>{const w=S.instructions.find(x=>x.id===h.wi);const c=h.status==='ok'?'var(--green)':h.status==='no'?'var(--red)':'var(--orange)';
+      return`<div class="dstep" style="--c:${c}"><div class="top"><span class="wi">${h.wi} ${esc(w.title)} · step ${h.i+1}${h.ai?' · AI draft':''}</span><span class="st ${h.status}">${h.status==='ok'?'Accepted':h.status==='no'?'Rejected':'Needs review'}</span></div>
+      <div class="diff">${showDiff(h.old,h.draft)}</div>${h.why?`<div class="small muted">Why: ${esc(h.why)}</div>`:''}
+      ${h.status==='wait'?`<textarea rows="2" data-edit="${k}" aria-label="Edit step ${h.i+1} of ${h.wi}">${esc(h.draft)}</textarea>
+      <div class="acts"><button class="go" data-acc="${k}">Accept</button><button data-rej="${k}">Reject, keep old step</button></div>`:`<div class="acts"><button data-undo="${k}">Change decision</button></div>`}</div>`}).join('')}
+  </section>
+  <section class="card green"><h2>Approve and release</h2><p class="q">Nothing reaches the floor until every step is decided and an engineer signs off. Releasing retires the old version.</p>
+    <div class="gate"><b>Before release</b><ul>
+      <li class="${decided===hits.length?'ok':'no'}">${decided===hits.length?'✓':'○'} Every drafted step accepted or rejected (${decided} of ${hits.length})</li>
+      <li class="${accepted?'ok':'no'}">${accepted?'✓':'○'} At least one step accepted</li>
+      <li class="${P.approver.trim()?'ok':'no'}">${P.approver.trim()?'✓':'○'} Approving engineer named</li></ul>
+      <div class="lab" style="margin-top:0">Approving engineer</div><input id="approver" value="${esc(P.approver)}" placeholder="Your name (made-up is fine)">
+      <div class="row" style="margin-top:12px"><button class="go" data-release ${decided===hits.length&&accepted&&P.approver.trim()?'':'disabled'}>Release new versions</button><button data-cancel>Discard this change</button></div>
+    </div>
+  </section>`;
+}
+
+function vFloor(){
+  const w=S.instructions.find(x=>x.id===floorId)||S.instructions[0];floorId=w.id;
+  const c=cur(w),prev=w.versions.length>1?w.versions[w.versions.length-2]:null;
+  const pend=S.pending&&S.pending.hits.some(h=>h.wi===w.id);
+  return`<div class="grid2"><div class="lib" role="list">${S.instructions.map(x=>`<button role="listitem" data-floor="${x.id}" aria-current="${x.id===w.id}"><b>${x.id} ${esc(x.title)}</b><span class="ver">v${cur(x).v}${S.pending&&S.pending.hits.some(h=>h.wi===x.id)?' · update waiting for approval':''}</span></button>`).join('')}</div>
+  <section class="card"><h2>${w.id} ${esc(w.title)} <span class="ver">· v${c.v} · the only version in use</span></h2>
+    ${prev&&c.at?`<div class="banner new"><b>Updated ${fmt(c.at)}.</b> v${prev.v} is retired. Changed steps are marked. Reason: ${esc(c.reason)}</div>`:''}
+    ${pend?`<div class="banner pend"><b>An update is waiting for approval.</b> Keep following v${c.v} until it is released.</div>`:''}
+    <ol class="steps">${c.steps.map((t,i)=>{const was=prev&&prev.steps[i]!==t?prev.steps[i]:null;return`<li class="${was?'chg':''}">${esc(t)}${was?`<span class="was">Was: ${esc(was)}</span>`:''}</li>`}).join('')}</ol>
+  </section></div>`;
+}
+
+function vHistory(){
+  const rel=S.events.filter(e=>e.ev==='released');
+  const times=[];let start=null;for(const e of S.events){if(e.ev==='change_logged')start=e.t;if(e.ev==='released'&&start){times.push(e.t-start);start=null}}
+  const avg=times.length?times.reduce((a,b)=>a+b,0)/times.length:null;
+  const rows=[];S.instructions.forEach(w=>w.versions.forEach(v=>rows.push({w,v})));rows.sort((a,b)=>(b.v.at||0)-(a.v.at||0));
+  return`<section class="card"><h2>What happened</h2><p class="q">Every release is recorded, so the time from a change to an approved update can be measured.</p>
+    <div class="stats"><div><b>${rel.length}</b><span>changes released</span></div><div><b>${avg==null?'–':dur(avg)}</b><span>average time from change logged to release</span></div><div><b>${S.events.filter(e=>e.ev==='step_rejected').length}</b><span>drafted steps rejected by an engineer</span></div></div>
+    <table><thead><tr><th>Instruction</th><th>Version</th><th>Approved by</th><th>When</th><th>Reason</th></tr></thead><tbody>
+    ${rows.map(({w,v})=>`<tr><td>${w.id} ${esc(w.title)}</td><td>v${v.v}${v===cur(w)?' (current)':' (retired)'}</td><td>${esc(v.approvedBy)}</td><td>${fmt(v.at)}</td><td>${esc(v.reason)}</td></tr>`).join('')}
+    </tbody></table>
+    <div style="margin-top:14px"><button data-reset>Reset demo to sample data</button></div></section>`;
+}
+
+function canDetect(){return form.pairs.some(p=>p[0].trim()&&p[1].trim())||(AI&&form.reason.trim())}
+async function runDetect(){
+  const pairs=form.pairs.map(p=>[p[0].trim(),p[1].trim()]).filter(p=>p[0]&&p[1]),reason=form.reason.trim();let hits;aiNote='';
+  log('change_logged',pairs.map(p=>p.join(' → ')).join('; ')||reason.slice(0,80));
+  if(AI){busy=true;render();try{hits=await aiDraft(pairs,reason);log('ai_drafted',String(hits.length))}catch(err){
+      if(err&&err.code==='not_granted'){AI=null}
+      aiNote=err&&err.code==='rate_limited'?'AI is busy right now, so these drafts only swap values. Try again in a minute.':'AI drafting failed, so these drafts only swap values.';
+      hits=pairs.length?detect(pairs):[]}busy=false}
+  else hits=detect(pairs);
+  S.pending={pairs,reason,hits,approver:''};log('steps_detected',String(hits.length));render();
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.view){view=d.view;render();return}
+  if(d.sample!==undefined){const s=SAMPLES[+d.sample];form={pairs:s.pairs.map(p=>p.slice()),reason:s.reason,sample:+d.sample};render();return}
+  if(d.addpair!==undefined){form.pairs.push(['','']);render();return}
+  if(d.rmpair!==undefined){form.pairs.splice(+d.rmpair,1);render();return}
+  if(d.detect!==undefined){runDetect();return}
+  if(d.acc!==undefined){const h=S.pending.hits[+d.acc];const ta=document.querySelector(`[data-edit="${d.acc}"]`);if(ta&&ta.value.trim()!==h.draft){h.draft=ta.value.trim();log('step_edited',h.wi)}h.status='ok';log('step_accepted',h.wi);save();render();return}
+  if(d.rej!==undefined){S.pending.hits[+d.rej].status='no';log('step_rejected',S.pending.hits[+d.rej].wi);save();render();return}
+  if(d.undo!==undefined){S.pending.hits[+d.undo].status='wait';save();render();return}
+  if(d.cancel!==undefined){S.pending=null;log('change_discarded');form={pairs:[['',''],['','']],reason:'',sample:null};render();return}
+  if(d.release!==undefined){const P=S.pending,now=Date.now();const ids=[...new Set(P.hits.filter(h=>h.status==='ok').map(h=>h.wi))];
+    for(const id of ids){const w=S.instructions.find(x=>x.id===id),c=cur(w),steps=c.steps.slice();P.hits.filter(h=>h.wi===id&&h.status==='ok').forEach(h=>steps[h.i]=h.draft);
+      w.versions.push({v:c.v+1,steps,approvedBy:P.approver.trim(),at:now,reason:P.reason||P.pairs.map(p=>p.join(' → ')).join('; ')})}
+    S.pending=null;log('released',ids.join(', '));form={pairs:[['',''],['','']],reason:'',sample:null};floorId=ids[0];view='floor';render();return}
+  if(d.floor){floorId=d.floor;render();return}
+  if(d.add!==undefined){document.getElementById('addForm').reset();document.getElementById('addDlg').showModal();return}
+  if(d.reset!==undefined){S=JSON.parse(JSON.stringify(SEED));save();form={pairs:[['',''],['','']],reason:'',sample:null};view='update';render();return}
+});
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset.pair!==undefined){form.pairs[+t.dataset.pair][+t.dataset.k]=t.value;form.sample=null;const btn=document.querySelector('[data-detect]');if(btn)btn.disabled=!canDetect()||busy;document.querySelectorAll('.samples button').forEach(b=>b.setAttribute('aria-pressed','false'))}
+  if(t.id==='reason'){form.reason=t.value;const btn=document.querySelector('[data-detect]');if(btn)btn.disabled=!canDetect()||busy}
+  if(t.id==='approver'){S.pending.approver=t.value;save();const ok=S.pending.approver.trim(),hits=S.pending.hits,all=hits.every(h=>h.status!=='wait'),acc=hits.some(h=>h.status==='ok');
+    document.querySelector('[data-release]').disabled=!(all&&acc&&ok);const li=document.querySelectorAll('.gate li')[2];li.className=ok?'ok':'no';li.firstChild.textContent=(ok?'✓':'○')+' Approving engineer named'}
+});
+document.getElementById('addDlg').addEventListener('close',()=>{
+  const dlg=document.getElementById('addDlg');if(dlg.returnValue!=='ok')return;const f=document.getElementById('addForm');
+  const steps=f.steps.value.split('\n').map(s=>s.trim()).filter(Boolean);if(!f.title.value.trim()||!steps.length)return;
+  const n=100+S.instructions.length+1;S.instructions.push({id:'WI-'+n,title:f.title.value.trim(),versions:[{v:1,steps,approvedBy:'You',at:Date.now(),reason:'Added in demo'}]});save();log('instruction_added','WI-'+n);render();
+});
+render();
+(async()=>{try{const c=window.claude;if(!c||!c.use)return;const s=await c.use('sample');if(s){AI=s;if(view==='update'&&!S.pending)render()}}catch(e){}})();
+</script>
+</body></html>
